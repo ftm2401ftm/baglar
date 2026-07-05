@@ -147,6 +147,7 @@
     <div class="mbas"><span id="formBaslik">Yeni Kayıt</span><span class="x" id="formKapat">✕</span></div>
     <div class="govde">
       <div id="otomatikNot" class="otomatik-not" style="display:none"></div>
+      <div id="gecmisKutu" style="display:none; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:12px; max-height:140px; overflow-y:auto"></div>
       <div class="alan"><label>Bina Adı</label><input id="f_ad" type="text"></div>
       <div class="alan"><label>Adres</label><input id="f_adres" type="text"></div>
       <div class="ikili">
@@ -189,9 +190,54 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="baglar_veri.js"></script>
 <script>
-(function(){
+(async function(){
   const LS_KUL = "tarama_kullanici";
   const LS_KAY = "tarama_kayitlar";
+
+  // ---- Şifre kapısı: veri şifreliyse çöz ----
+  async function _desifre(b64, parola, iters){
+    const raw = Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
+    const salt = raw.slice(0,16), iv = raw.slice(16,28), ct = raw.slice(28);
+    const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(parola), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:iters, hash:'SHA-256'},
+      km, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, ct);
+    return new TextDecoder().decode(pt);
+  }
+  function _sifreEkrani(){
+    return new Promise(resolve=>{
+      const ov=document.createElement('div');
+      ov.style.cssText='position:fixed;inset:0;background:#0f172a;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+      ov.innerHTML='<div style="background:#111c33;border:1px solid #22314f;border-radius:14px;padding:26px 24px;width:340px;max-width:100%;text-align:center;color:#e8edf7;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif">'
+        +'<div style="font-size:34px;margin-bottom:8px">🔒</div>'
+        +'<div style="font-size:16px;font-weight:650;margin-bottom:4px">Bağlar Saha Taraması</div>'
+        +'<div style="font-size:12px;color:#9fb0cc;margin-bottom:18px">Devam etmek için şifreyi girin</div>'
+        +'<input id="_sifreInp" type="password" placeholder="Şifre" style="width:100%;padding:11px;border-radius:9px;border:1px solid #22314f;background:#0b1425;color:#e8edf7;font-size:15px;outline:none;text-align:center">'
+        +'<div id="_sifreHata" style="color:#fca5a5;font-size:12px;height:16px;margin-top:8px"></div>'
+        +'<button id="_sifreBtn" style="width:100%;padding:11px;margin-top:6px;border-radius:9px;border:none;background:#4f8cff;color:#fff;font-size:14px;font-weight:600;cursor:pointer">Aç</button>'
+        +'</div>';
+      document.body.appendChild(ov);
+      const inp=ov.querySelector('#_sifreInp'), btn=ov.querySelector('#_sifreBtn'), hata=ov.querySelector('#_sifreHata');
+      inp.focus();
+      async function dene(){
+        btn.disabled=true; hata.textContent='Kontrol ediliyor…';
+        try{
+          const json=await _desifre(window.SIFRELI_VERI, inp.value, 150000);
+          window.HARITA_VERISI=JSON.parse(json);
+          ov.remove(); resolve(true);
+        }catch(e){
+          hata.textContent='Şifre yanlış.'; btn.disabled=false; inp.select();
+        }
+      }
+      btn.onclick=dene;
+      inp.addEventListener('keydown',e=>{ if(e.key==='Enter') dene(); });
+    });
+  }
+  if(window.SIFRELI_VERI && !window.HARITA_VERISI){
+    const ok = await _sifreEkrani();
+    if(!ok) return;
+  }
+
   const veri = window.HARITA_VERISI;
   const mevcutBinalar = (veri && veri.binalar ? veri.binalar : []).filter(b=>b.lat&&b.lng);
 
@@ -239,10 +285,13 @@
   L.control.layers({"NVİ (canlı)":nvi,"Uydu":uydu,"Sokak":sokak},null,{position:'topright'}).addTo(harita);
   if(mevcutBinalar.length) harita.fitBounds(mevcutBinalar.map(b=>[b.lat,b.lng]),{padding:[40,40],maxZoom:16});
 
-  // Mevcut (tespit edilmiş) binalar — soluk gri referans
+  // Mevcut (kayıtlı) binalar — gerçek etiket renkleriyle, doğrudan tıklanabilir
+  let binaTiklamaZ = 0;
   mevcutBinalar.forEach(b=>{
-    L.circleMarker([b.lat,b.lng],{radius:4,color:'#64748b',weight:1,fillColor:'#64748b',fillOpacity:.5})
-      .addTo(harita).bindTooltip(b.ad+' (kayıtlı)',{direction:'top'});
+    const m = L.circleMarker([b.lat,b.lng], {radius:6, color:'#fff', weight:1.5,
+      fillColor:b.renk||'#64748b', fillOpacity:.95}).addTo(harita);
+    m.on('click', ()=>{ binaTiklamaZ = Date.now(); formAc(b.lat, b.lng, b, -1); });
+    m.bindTooltip(b.ad + ' — ' + (b.guncel_etiket||'?'), {direction:'top'});
   });
 
   // Kaydedilen taramaları yeşil işaretle
@@ -257,17 +306,17 @@
     });
   }
 
-  // ---- Haritaya tıklama -> form ----
+  // ---- Haritaya (boş yere) tıklama -> yeni tespit ----
   let seciliKoord=null, duzenlenenIndex=-1;
   harita.on('click', e=>{
+    if(Date.now() - binaTiklamaZ < 350) return;  // bina noktasına tıklandıysa atla
     const {lat,lng}=e.latlng;
-    // yakında kayıtlı bina var mı?
     let yakin=null, enkisa=1e9;
     mevcutBinalar.forEach(b=>{
       const d=mesafe(lat,lng,b.lat,b.lng);
       if(d<enkisa){enkisa=d; yakin=b;}
     });
-    formAc(lat,lng, (yakin && enkisa<25)?yakin:null, -1);
+    formAc(lat,lng, (yakin && enkisa<60)?yakin:null, -1);
   });
 
   // ---- Form ----
@@ -288,8 +337,10 @@
 
   function formAc(lat,lng, bina, index){
     seciliKoord=[lat,lng]; duzenlenenIndex=index;
-    document.getElementById('formBaslik').textContent = index>=0 ? "Kaydı Düzenle" : "Yeni Kayıt";
+    document.getElementById('formBaslik').textContent = index>=0 ? "Kaydı Düzenle" : (bina ? "Bina Bilgisi / Güncelleme" : "Yeni Tespit");
     const not=document.getElementById('otomatikNot');
+    const gecmisKutu=document.getElementById('gecmisKutu');
+    gecmisKutu.style.display='none';
     // temizle
     ['f_ad','f_adres','f_kimlik','f_kapino','f_yonetici','f_telefon','f_bakim','f_not'].forEach(id=>set(id,''));
     set('f_sayi','1'); set('f_tip',''); set('f_tarih',''); renkSec('null');
@@ -301,20 +352,40 @@
       set('f_yonetici',k.yonetici); set('f_telefon',k.telefon); set('f_bakim',k.bakim);
       set('f_sayi',k.sayi); set('f_tip',k.tip); set('f_tarih',k.tarih); set('f_not',k.not);
       renkSec(k.renk);
-      set('f_koord',(k.lat||lat).toFixed?(k.lat.toFixed(6)+', '+k.lng.toFixed(6)):(k.lat+', '+k.lng));
+      set('f_koord',(k.lat!=null?k.lat:lat)+', '+(k.lng!=null?k.lng:lng));
     } else if(bina){
-      // kayıtlı binadan otomatik doldur
+      // kayıtlı binadan otomatik doldur + mevcut durum + geçmiş
       not.style.display='block';
-      not.textContent='✓ Bu bina kayıtlarda bulundu, bilgileri dolduruldu.';
+      not.innerHTML='✓ Kayıtlı bina. Mevcut durum: <b>'+esc(bina.guncel_etiket||'—')+'</b> · '+(bina.asansor_sayisi||1)+' asansör';
       set('f_ad',bina.ad); set('f_adres',bina.adres); set('f_kimlik',bina.bina_id); set('f_kapino',bina.kapino);
       set('f_sayi', bina.asansor_sayisi||1);
       set('f_koord', bina.lat.toFixed(6)+', '+bina.lng.toFixed(6));
       seciliKoord=[bina.lat,bina.lng];
+      // etiket rengini otomatik seç (Kirmizi/Mavi/Sari/Yesil ise)
+      const et=(bina.guncel_etiket||'').trim();
+      renkSec(['Kirmizi','Mavi','Sari','Yesil'].includes(et)? et : 'null');
+      gecmisGoster(bina);
     } else {
       not.style.display='block';
       not.textContent='Bu konumda kayıtlı bina yok — yeni tespit. Bilgileri elle girin.';
     }
     formModal.classList.add('acik');
+  }
+
+  function gecmisGoster(bina){
+    const kutu=document.getElementById('gecmisKutu');
+    if(!bina || !bina.asansorler || !bina.asansorler.length){ kutu.style.display='none'; return; }
+    const renkHex={Kirmizi:'#dc2626',Mavi:'#2563eb',Sari:'#eab308',Yesil:'#16a34a'};
+    let html='<div style="color:var(--ink-dim);font-weight:600;margin-bottom:6px">Muayene geçmişi ('+bina.asansorler.length+' asansör)</div>';
+    bina.asansorler.forEach(a=>{
+      html+='<div style="margin-bottom:5px"><span style="color:var(--ink-mute)">'+esc(a.kimlik)+':</span> ';
+      html+=(a.muayeneler||[]).map(m=>{
+        const c=m.renk||'#9ca3af';
+        return '<span style="display:inline-block;padding:1px 6px;border-radius:9px;background:'+c+';color:#fff;font-size:10px;margin:1px 2px">'+esc(m.tarih_goster)+' · '+esc(m.etiket)+'</span>';
+      }).join(' ');
+      html+='</div>';
+    });
+    kutu.innerHTML=html; kutu.style.display='block';
   }
   document.getElementById('formKapat').onclick=()=>formModal.classList.remove('acik');
   document.getElementById('formIptal').onclick=()=>formModal.classList.remove('acik');

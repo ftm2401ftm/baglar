@@ -28,6 +28,16 @@
   .baslik{padding:16px 18px 12px; border-bottom:1px solid var(--line)}
   .baslik h1{margin:0; font-size:16px; letter-spacing:.2px; font-weight:650}
   .baslik .alt{margin-top:3px; font-size:12px; color:var(--ink-mute)}
+  .baslik .ust-satir{display:flex; align-items:flex-start; gap:8px}
+  .ayar-ac{margin-left:auto; flex:none; width:30px; height:30px; border-radius:8px;
+    border:1px solid var(--line); background:var(--panel2); color:var(--ink-dim);
+    cursor:pointer; font-size:15px; display:flex; align-items:center; justify-content:center}
+  .ayar-ac:hover{color:var(--ink); border-color:var(--accent)}
+  .ayar-panel{display:none; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel2)}
+  .ayar-panel.acik{display:block}
+  .ayar-panel .baslik2{font-size:12px; font-weight:650; color:var(--ink-dim); margin-bottom:8px}
+  .ayar-sat{display:flex; align-items:center; gap:8px; padding:4px 0; font-size:13px; cursor:pointer}
+  .ayar-sat input{width:16px; height:16px; accent-color:var(--accent); cursor:pointer}
   .ara-kutu{padding:12px 14px; border-bottom:1px solid var(--line)}
   .ara-kutu input{
     width:100%; padding:10px 12px; border-radius:9px; border:1px solid var(--line);
@@ -140,8 +150,17 @@
 
   <aside id="yan">
     <div class="baslik">
-      <h1>Bağlar Asansör Muayene Haritası</h1>
-      <div class="alt" id="ozet">yükleniyor…</div>
+      <div class="ust-satir">
+        <div>
+          <h1>Bağlar Asansör Muayene Haritası</h1>
+          <div class="alt" id="ozet">yükleniyor…</div>
+        </div>
+        <button class="ayar-ac" id="ayarAc" title="Görünüm ayarları">⚙</button>
+      </div>
+    </div>
+    <div class="ayar-panel" id="ayarPanel">
+      <div class="baslik2">Binaya tıklayınca gösterilecek bilgiler</div>
+      <div id="ayarListe"></div>
     </div>
     <div class="ara-kutu">
       <input id="ara" type="text" placeholder="Bina adı, kimlik no veya adres ara…" autocomplete="off">
@@ -167,15 +186,93 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="baglar_veri.js"></script>
 <script>
-(function(){
+(async function(){
   const RENK_ETIKET = {
     "#111111":"Tutanak (EK5/EK6)", "#dc2626":"Kırmızı", "#ea580c":"Turuncu",
     "#eab308":"Sarı", "#2563eb":"Mavi", "#16a34a":"Yeşil", "#9ca3af":"Belirsiz"
   };
   const SIRA = ["#111111","#dc2626","#ea580c","#eab308","#2563eb","#16a34a","#9ca3af"];
 
+  // ---- Şifre kapısı: veri şifreliyse çöz ----
+  async function _desifre(b64, parola, iters){
+    const raw = Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
+    const salt = raw.slice(0,16), iv = raw.slice(16,28), ct = raw.slice(28);
+    const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(parola), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:iters, hash:'SHA-256'},
+      km, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, ct);
+    return new TextDecoder().decode(pt);
+  }
+  function _sifreEkrani(){
+    return new Promise(resolve=>{
+      const ov=document.createElement('div');
+      ov.style.cssText='position:fixed;inset:0;background:#0f172a;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+      ov.innerHTML='<div style="background:#111c33;border:1px solid #22314f;border-radius:14px;padding:26px 24px;width:340px;max-width:100%;text-align:center;color:#e8edf7;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif">'
+        +'<div style="font-size:34px;margin-bottom:8px">🔒</div>'
+        +'<div style="font-size:16px;font-weight:650;margin-bottom:4px">Bağlar Asansör Haritası</div>'
+        +'<div style="font-size:12px;color:#9fb0cc;margin-bottom:18px">Devam etmek için şifreyi girin</div>'
+        +'<input id="_sifreInp" type="password" placeholder="Şifre" style="width:100%;padding:11px;border-radius:9px;border:1px solid #22314f;background:#0b1425;color:#e8edf7;font-size:15px;outline:none;text-align:center">'
+        +'<div id="_sifreHata" style="color:#fca5a5;font-size:12px;height:16px;margin-top:8px"></div>'
+        +'<button id="_sifreBtn" style="width:100%;padding:11px;margin-top:6px;border-radius:9px;border:none;background:#4f8cff;color:#fff;font-size:14px;font-weight:600;cursor:pointer">Aç</button>'
+        +'</div>';
+      document.body.appendChild(ov);
+      const inp=ov.querySelector('#_sifreInp'), btn=ov.querySelector('#_sifreBtn'), hata=ov.querySelector('#_sifreHata');
+      inp.focus();
+      async function dene(){
+        btn.disabled=true; hata.textContent='Kontrol ediliyor…';
+        try{
+          const json=await _desifre(window.SIFRELI_VERI, inp.value, 150000);
+          window.HARITA_VERISI=JSON.parse(json);
+          ov.remove(); resolve(true);
+        }catch(e){
+          hata.textContent='Şifre yanlış.'; btn.disabled=false; inp.select();
+        }
+      }
+      btn.onclick=dene;
+      inp.addEventListener('keydown',e=>{ if(e.key==='Enter') dene(); });
+    });
+  }
+  if(window.SIFRELI_VERI && !window.HARITA_VERISI){
+    const ok = await _sifreEkrani();
+    if(!ok) return;
+  }
+
   const veri = window.HARITA_VERISI;
   const listeEl = document.getElementById('liste');
+
+  // ---- Görünüm ayarları (hangi bilgiler detayda görünsün) ----
+  const AYAR_ALANLAR = [
+    {k:"adres",       ad:"Adres"},
+    {k:"konum",       ad:"Mahalle / İlçe"},
+    {k:"kimlik",      ad:"Bina kimlik no"},
+    {k:"bakim",       ad:"Bakım firması"},
+    {k:"rapor",       ad:"Rapor no"},
+    {k:"muayene_kisi",ad:"Muayene eden kişi"},
+    {k:"gecmis",      ad:"Muayene geçmişi (tüm tarihler)"},
+  ];
+  let AYAR = {};
+  AYAR_ALANLAR.forEach(a=>AYAR[a.k]=true);   // varsayılan: hepsi açık
+  try{
+    const kayitli = JSON.parse(localStorage.getItem("harita_ayarlar")||"null");
+    if(kayitli) AYAR = Object.assign(AYAR, kayitli);
+  }catch(e){}
+  function ayarKaydet(){ try{ localStorage.setItem("harita_ayarlar", JSON.stringify(AYAR)); }catch(e){} }
+
+  const ayarPanel=document.getElementById('ayarPanel');
+  document.getElementById('ayarAc').onclick=()=>ayarPanel.classList.toggle('acik');
+  (function ayarlariCiz(){
+    const kutu=document.getElementById('ayarListe');
+    kutu.innerHTML='';
+    AYAR_ALANLAR.forEach(a=>{
+      const lab=document.createElement('label'); lab.className='ayar-sat';
+      lab.innerHTML=`<input type="checkbox" ${AYAR[a.k]?'checked':''}> ${a.ad}`;
+      lab.querySelector('input').onchange=e=>{
+        AYAR[a.k]=e.target.checked; ayarKaydet();
+        if(seciliBina) detayAc(seciliBina);   // açık paneli anında yenile
+      };
+      kutu.appendChild(lab);
+    });
+  })();
   const araEl = document.getElementById('ara');
   const ozetEl = document.getElementById('ozet');
   const lejantEl = document.getElementById('lejant');
@@ -327,32 +424,42 @@
 
   // ---- Detay paneli ----
   const dPanel=document.getElementById('detay');
+  let seciliBina=null;
   function detayAc(b){
+    seciliBina=b;
     document.getElementById('d-ad').textContent=b.ad;
-    document.getElementById('d-meta').innerHTML=
-      `<div><span class="k">Adres:</span> ${esc(b.adres)}</div>`+
-      `<div><span class="k">Mahalle:</span> ${esc(b.mahalle)} · <span class="k">İlçe:</span> ${esc(b.ilce)}</div>`+
-      `<div><span class="k">Bina kimlik:</span> ${esc(b.bina_id)} · <span class="k">Asansör:</span> ${b.asansor_sayisi}</div>`;
+    let meta='';
+    if(AYAR.adres)  meta+=`<div><span class="k">Adres:</span> ${esc(b.adres)}</div>`;
+    if(AYAR.konum)  meta+=`<div><span class="k">Mahalle:</span> ${esc(b.mahalle)} · <span class="k">İlçe:</span> ${esc(b.ilce)}</div>`;
+    meta+=`<div>${AYAR.kimlik?`<span class="k">Bina kimlik:</span> ${esc(b.bina_id)} · `:''}<span class="k">Asansör:</span> ${b.asansor_sayisi}</div>`;
+    document.getElementById('d-meta').innerHTML=meta;
     const g=document.getElementById('d-govde');
     g.innerHTML='';
     b.asansorler.forEach(a=>{
-      const kayitlar=a.muayeneler.slice().reverse(); // en yeni üstte
+      // muayene geçmişi: açıksa tümü, kapalıysa sadece en son
+      let kayitlar=a.muayeneler.slice().reverse();
+      if(!AYAR.gecmis) kayitlar=kayitlar.slice(0,1);
       let ml='';
       kayitlar.forEach((m,i)=>{
+        let detaySat='';
+        if(AYAR.rapor)        detaySat+=`Rapor: ${esc(m.rapor_no)}`;
+        if(AYAR.muayene_kisi) detaySat+=(detaySat?' · ':'')+`Muayene: ${esc(m.muayene_kisi)}`;
         ml+=`<div class="m-kayit ${i===0?'son':''}">
           <span class="tp" style="background:${m.renk}"></span>
           <div class="satirdeg"><span class="tar">${esc(m.tarih_goster)}</span>
             <span class="et" style="background:${m.renk}">${esc(m.etiket)}</span></div>
-          <div class="detay-sat">Rapor: ${esc(m.rapor_no)} · Muayene: ${esc(m.muayene_kisi)}</div>
+          ${detaySat?`<div class="detay-sat">${detaySat}</div>`:''}
         </div>`;
       });
+      // asansör alt bilgisi — sadece bakım firması
+      let altHtml = AYAR.bakim ? `Bakım: ${esc(a.bakim)}` : '';
       const el=document.createElement('div');
       el.className='asansor';
       el.innerHTML=`<div class="a-bas">
           <span class="a-kimlik">${esc(a.kimlik)}</span>
           <span class="a-guncel" style="background:${a.guncel_renk}">${esc(a.guncel_etiket)}</span>
         </div>
-        <div class="a-alt">Montaj: ${esc(a.montaj)} · Durak: ${esc(a.durak)} · Durum: ${esc(a.durum)}<br>Bakım: ${esc(a.bakim)}</div>
+        ${altHtml?`<div class="a-alt">${altHtml}</div>`:''}
         <div class="gecmis">${ml}</div>`;
       g.appendChild(el);
     });
