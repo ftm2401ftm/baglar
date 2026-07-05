@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bağlar Asansör Muayene Haritası</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  :root{
+    --bg:#0f172a; --panel:#111c33; --panel2:#0b1425; --line:#22314f;
+    --ink:#e8edf7; --ink-dim:#9fb0cc; --ink-mute:#6c7d9c;
+    --accent:#4f8cff;
+    --mavi:#2563eb; --yesil:#16a34a; --sari:#eab308; --turuncu:#ea580c; --kirmizi:#dc2626; --gri:#9ca3af;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    color:var(--ink); background:var(--bg); overflow:hidden;
+  }
+  #app{display:flex; height:100vh; width:100vw}
+
+  /* ---------- Kenar panel ---------- */
+  #yan{
+    width:370px; min-width:370px; height:100%; background:var(--panel);
+    border-right:1px solid var(--line); display:flex; flex-direction:column; z-index:1000;
+  }
+  .baslik{padding:16px 18px 12px; border-bottom:1px solid var(--line)}
+  .baslik h1{margin:0; font-size:16px; letter-spacing:.2px; font-weight:650}
+  .baslik .alt{margin-top:3px; font-size:12px; color:var(--ink-mute)}
+  .ara-kutu{padding:12px 14px; border-bottom:1px solid var(--line)}
+  .ara-kutu input{
+    width:100%; padding:10px 12px; border-radius:9px; border:1px solid var(--line);
+    background:var(--panel2); color:var(--ink); font-size:14px; outline:none;
+  }
+  .ara-kutu input:focus{border-color:var(--accent)}
+  .ara-ipucu{margin-top:7px; font-size:11px; color:var(--ink-mute)}
+
+  .lejant{padding:10px 14px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:6px}
+  .cip{
+    display:inline-flex; align-items:center; gap:6px; padding:5px 9px; border-radius:20px;
+    background:var(--panel2); border:1px solid var(--line); font-size:11.5px; color:var(--ink-dim);
+    cursor:pointer; user-select:none; transition:.15s;
+  }
+  .cip .nokta{width:10px;height:10px;border-radius:50%}
+  .cip .sayi{color:var(--ink-mute); font-variant-numeric:tabular-nums}
+  .cip.kapali{opacity:.35}
+  .cip:hover{border-color:var(--accent)}
+
+  .liste{flex:1; overflow-y:auto}
+  .liste-bos{padding:24px 16px; color:var(--ink-mute); font-size:13px; text-align:center}
+  .satir{
+    padding:11px 14px; border-bottom:1px solid var(--line); cursor:pointer;
+    display:flex; gap:10px; align-items:flex-start; transition:background .12s;
+  }
+  .satir:hover{background:var(--panel2)}
+  .satir.secili{background:#16223c; box-shadow:inset 3px 0 0 var(--accent)}
+  .satir .bar{width:9px;height:9px;border-radius:50%;margin-top:4px;flex:none}
+  .satir .met{min-width:0}
+  .satir .ad{font-size:13.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .satir .adr{font-size:11.5px; color:var(--ink-mute); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .satir .rozet{
+    margin-left:auto; flex:none; font-size:10px; padding:2px 7px; border-radius:11px;
+    color:#fff; font-weight:600; align-self:center;
+  }
+
+  /* ---------- Harita ---------- */
+  #harita{flex:1; height:100%}
+
+  /* ---------- Detay paneli ---------- */
+  #detay{
+    position:absolute; top:0; right:0; width:400px; max-width:92vw; height:100%;
+    background:var(--panel); border-left:1px solid var(--line); z-index:1200;
+    transform:translateX(100%); transition:transform .25s ease; display:flex; flex-direction:column;
+    box-shadow:-14px 0 40px rgba(0,0,0,.35);
+  }
+  #detay.acik{transform:translateX(0)}
+  .d-bas{padding:16px 18px; border-bottom:1px solid var(--line); position:relative}
+  .d-bas h2{margin:0 30px 0 0; font-size:16px; font-weight:650; line-height:1.3}
+  .d-kapat{
+    position:absolute; top:14px; right:14px; width:28px;height:28px;border-radius:7px;
+    border:1px solid var(--line); background:var(--panel2); color:var(--ink-dim);
+    cursor:pointer; font-size:16px; line-height:1;
+  }
+  .d-kapat:hover{color:var(--ink); border-color:var(--accent)}
+  .d-meta{margin-top:10px; font-size:12.5px; color:var(--ink-dim); line-height:1.6}
+  .d-meta .k{color:var(--ink-mute)}
+  .d-govde{flex:1; overflow-y:auto; padding:6px 0 24px}
+
+  .asansor{border-bottom:1px solid var(--line); padding:14px 18px}
+  .asansor .a-bas{display:flex; align-items:center; gap:8px; margin-bottom:4px}
+  .asansor .a-kimlik{font-size:13px; font-weight:650; font-variant-numeric:tabular-nums}
+  .asansor .a-guncel{margin-left:auto; font-size:10px; padding:2px 8px; border-radius:11px; color:#fff; font-weight:600}
+  .asansor .a-alt{font-size:11.5px; color:var(--ink-mute); margin-bottom:9px; line-height:1.6}
+  .gecmis{position:relative; margin-left:5px; padding-left:16px; border-left:1.5px solid var(--line)}
+  .m-kayit{position:relative; padding:4px 0}
+  .m-kayit .tp{position:absolute; left:-21px; top:8px; width:10px;height:10px;border-radius:50%; border:2px solid var(--panel)}
+  .m-kayit .satirdeg{display:flex; align-items:center; gap:8px}
+  .m-kayit .tar{font-size:12.5px; font-variant-numeric:tabular-nums}
+  .m-kayit .et{font-size:10px; padding:1px 7px; border-radius:10px; color:#fff; font-weight:600}
+  .m-kayit.son .tar{font-weight:700}
+  .m-kayit .detay-sat{font-size:11px; color:var(--ink-mute); margin-top:1px}
+
+  /* ---------- İşaretçi ---------- */
+  .isaret{border-radius:50%; border:2.5px solid #fff; box-shadow:0 1px 6px rgba(0,0,0,.5);
+          display:flex;align-items:center;justify-content:center; color:#fff; font-size:11px; font-weight:700}
+  .isaret.uyari{box-shadow:0 0 0 3px #fff, 0 0 0 6px #ef4444, 0 1px 6px rgba(0,0,0,.5)}
+
+  /* ---------- Konum butonu ---------- */
+  .konum-btn{
+    position:absolute; right:14px; bottom:26px; z-index:1150;
+    width:48px; height:48px; border-radius:50%;
+    background:var(--panel); border:1px solid var(--line); color:var(--ink);
+    font-size:22px; cursor:pointer; box-shadow:0 2px 12px rgba(0,0,0,.45);
+    display:flex; align-items:center; justify-content:center; transition:.15s;
+  }
+  .konum-btn:hover{border-color:var(--accent)}
+  .konum-btn.aktif{background:#2563eb; color:#fff; border-color:#2563eb}
+  .konum-btn.araniyor{animation:nabiz 1s infinite}
+  @keyframes nabiz{0%,100%{opacity:1}50%{opacity:.5}}
+
+  /* ---------- Mobil ---------- */
+  .mobil-ac{display:none}
+  @media (max-width:760px){
+    #yan{position:absolute; left:0; top:0; width:86vw; transform:translateX(-100%); transition:transform .25s}
+    #yan.acik{transform:translateX(0)}
+    .mobil-ac{display:flex; position:absolute; top:12px; left:12px; z-index:1100;
+      width:44px;height:44px;border-radius:10px; align-items:center;justify-content:center;
+      background:var(--panel); border:1px solid var(--line); color:var(--ink); cursor:pointer; font-size:20px}
+    #detay{width:92vw}
+  }
+  .leaflet-popup-content-wrapper{background:var(--panel); color:var(--ink); border-radius:10px}
+  .leaflet-popup-content{margin:10px 12px; font-size:13px}
+  .leaflet-popup-tip{background:var(--panel)}
+</style>
+</head>
+<body>
+<div id="app">
+  <button class="mobil-ac" onclick="document.getElementById('yan').classList.toggle('acik')">☰</button>
+
+  <aside id="yan">
+    <div class="baslik">
+      <h1>Bağlar Asansör Muayene Haritası</h1>
+      <div class="alt" id="ozet">yükleniyor…</div>
+    </div>
+    <div class="ara-kutu">
+      <input id="ara" type="text" placeholder="Bina adı, kimlik no veya adres ara…" autocomplete="off">
+      <div class="ara-ipucu">Sonuçlar aşağıda listelenir; tıklayınca haritada gösterilir. · <a href="tarama.html" style="color:var(--accent)">Saha taramasına geç →</a></div>
+    </div>
+    <div class="lejant" id="lejant"></div>
+    <div class="liste" id="liste"></div>
+  </aside>
+
+  <div id="harita"></div>
+  <button id="konumBtn" class="konum-btn" title="Konumumu bul ve takip et">📍</button>
+
+  <section id="detay">
+    <div class="d-bas">
+      <h2 id="d-ad"></h2>
+      <button class="d-kapat" onclick="detayKapat()">✕</button>
+      <div class="d-meta" id="d-meta"></div>
+    </div>
+    <div class="d-govde" id="d-govde"></div>
+  </section>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="baglar_veri.js"></script>
+<script>
+(function(){
+  const RENK_ETIKET = {
+    "#111111":"Tutanak (EK5/EK6)", "#dc2626":"Kırmızı", "#ea580c":"Turuncu",
+    "#eab308":"Sarı", "#2563eb":"Mavi", "#16a34a":"Yeşil", "#9ca3af":"Belirsiz"
+  };
+  const SIRA = ["#111111","#dc2626","#ea580c","#eab308","#2563eb","#16a34a","#9ca3af"];
+
+  const veri = window.HARITA_VERISI;
+  const listeEl = document.getElementById('liste');
+  const araEl = document.getElementById('ara');
+  const ozetEl = document.getElementById('ozet');
+  const lejantEl = document.getElementById('lejant');
+
+  if(!veri || !veri.binalar){
+    listeEl.innerHTML = '<div class="liste-bos">Veri bulunamadı.<br><br>'+
+      '<b>baglar_veri.js</b> dosyası bu sayfayla aynı klasörde olmalı.<br>'+
+      'Önce <b>excel_to_harita.py</b> betiğini çalıştırıp veriyi üretin.</div>';
+    ozetEl.textContent = 'veri yok';
+    return;
+  }
+
+  const binalar = veri.binalar.filter(b => b.lat && b.lng);
+  const gizli = new Set();      // gizlenen renkler
+  let seciliId = null;
+  const isaretler = {};         // bina_id -> marker
+
+  // ---- Harita ----
+  const merkez = binalar.length
+    ? [ ort(binalar.map(b=>b.lat)), ort(binalar.map(b=>b.lng)) ]
+    : [37.917, 40.19];
+  const harita = L.map('harita', {zoomControl:true}).setView(merkez, 15);
+
+  const sokak = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    {maxZoom:20, attribution:'© OpenStreetMap'});
+  const uydu = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {maxZoom:20, attribution:'© Esri'});
+
+  // Uydu + sokak/mahalle isimleri (hibrit) — sahada en kullanışlısı:
+  // çatıyı uydudan görürsün, sokak adını da okursun.
+  const uyduHibrit = L.layerGroup([
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:20}),
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom:20}),
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {maxZoom:20, attribution:'© Esri'}),
+  ]);
+  // Sade açık harita — renkli bina noktaları öne çıksın diye sessiz arka plan.
+  const sade = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    {maxZoom:20, attribution:'© OpenStreetMap © CARTO', subdomains:'abcd'});
+  // Arazi/topografik — yükseklik ve arazi yapısı görünür.
+  const arazi = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    {maxZoom:19, attribution:'© Esri'});
+
+  // Canlı NVİ altlığı: indirme yok, her zoom'da keskin, ilçe ne kadar geniş olursa olsun sorun değil.
+  // Görünen her 256px kare NVİ export servisinden o an çekilir.
+  const NviCanli = L.GridLayer.extend({
+    createTile: function(coords){
+      const img = document.createElement('img');
+      const size = this.getTileSize();
+      const b = this._tileCoordsToBounds(coords);
+      const sw = L.CRS.EPSG3857.project(b.getSouthWest());
+      const ne = L.CRS.EPSG3857.project(b.getNorthEast());
+      const bbox = sw.x + ',' + sw.y + ',' + ne.x + ',' + ne.y;
+      img.alt = '';
+      img.src = 'https://adres.nvi.gov.tr/Proxy/MapServer/export'
+        + '?F=image&FORMAT=PNG&TRANSPARENT=false&SIZE=' + size.x + ',' + size.y
+        + '&BBOX=' + bbox + '&BBOXSR=3857&IMAGESR=3857&DPI=96';
+      return img;
+    }
+  });
+  const nviCanli = new NviCanli({maxZoom:21});
+
+  const katmanlar = {
+    "NVİ (canlı)": nviCanli,
+    "Uydu + isimler": uyduHibrit,
+    "Uydu": uydu,
+    "Sokak": sokak,
+    "Sade": sade,
+    "Arazi": arazi,
+  };
+  nviCanli.addTo(harita);   // varsayılan altlık
+  if(binalar.length){
+    harita.fitBounds(binalar.map(b=>[b.lat,b.lng]), {padding:[40,40], maxZoom:16});
+  }
+  L.control.layers(katmanlar, null, {position:'topright', collapsed:false}).addTo(harita);
+
+  // ---- İşaretçileri kur ----
+  binalar.forEach(b=>{
+    const cok = b.asansor_sayisi > 1;
+    const boy = cok ? 26 : 20;
+    const ikon = L.divIcon({
+      className:'', html:`<div class="isaret${b.uyari?' uyari':''}" style="width:${boy}px;height:${boy}px;background:${b.renk}">${cok?b.asansor_sayisi:''}</div>`,
+      iconSize:[boy,boy], iconAnchor:[boy/2,boy/2]
+    });
+    const m = L.marker([b.lat,b.lng], {icon:ikon}).addTo(harita);
+    m.on('click', ()=>{ detayAc(b); vurgula(b.bina_id); });
+    m.bindPopup(`<b>${esc(b.ad)}</b><br><span style="color:#9fb0cc">${esc(b.adres)}</span>`);
+    m.on('mouseover', function(){ this.openPopup(); });
+    isaretler[b.bina_id] = m;
+  });
+
+  // ---- Lejant / renk filtresi ----
+  function lejantKur(){
+    const say = {};
+    binalar.forEach(b=> say[b.renk]=(say[b.renk]||0)+1);
+    lejantEl.innerHTML='';
+    SIRA.filter(r=>say[r]).forEach(renk=>{
+      const c = document.createElement('div');
+      c.className='cip'+(gizli.has(renk)?' kapali':'');
+      c.innerHTML=`<span class="nokta" style="background:${renk}"></span>${RENK_ETIKET[renk]||'—'} <span class="sayi">${say[renk]}</span>`;
+      c.onclick=()=>{ gizli.has(renk)?gizli.delete(renk):gizli.add(renk); lejantKur(); ciz(); };
+      lejantEl.appendChild(c);
+    });
+  }
+
+  // ---- Liste ----
+  function ciz(){
+    const q = trsad(araEl.value.trim());
+    const sonuc = binalar.filter(b=>{
+      if(gizli.has(b.renk)) return false;
+      if(!q) return true;
+      return (b.arama||'').includes(q);
+    });
+    ozetEl.textContent = `${sonuc.length} bina · ${veri.asansor_sayisi} asansör · güncelleme ${veri.olusturma||''}`;
+
+    // haritada göster/gizle
+    binalar.forEach(b=>{
+      const m = isaretler[b.bina_id];
+      const gorunur = sonuc.includes(b);
+      if(gorunur && !harita.hasLayer(m)) m.addTo(harita);
+      if(!gorunur && harita.hasLayer(m)) harita.removeLayer(m);
+    });
+
+    if(!sonuc.length){
+      listeEl.innerHTML='<div class="liste-bos">Eşleşen bina yok.</div>';
+      return;
+    }
+    listeEl.innerHTML='';
+    sonuc.forEach(b=>{
+      const s = document.createElement('div');
+      s.className='satir'+(b.bina_id===seciliId?' secili':'');
+      s.innerHTML=`<span class="bar" style="background:${b.renk}"></span>
+        <div class="met">
+          <div class="ad">${esc(b.ad)}</div>
+          <div class="adr">${esc(b.adres)}</div>
+        </div>
+        <span class="rozet" style="background:${b.renk}">${esc(b.guncel_etiket)}</span>`;
+      s.onclick=()=>{ detayAc(b); vurgula(b.bina_id); harita.setView([b.lat,b.lng], 18);
+        isaretler[b.bina_id].openPopup();
+        if(window.innerWidth<=760) document.getElementById('yan').classList.remove('acik'); };
+      listeEl.appendChild(s);
+    });
+  }
+
+  function vurgula(id){
+    seciliId=id;
+    document.querySelectorAll('.satir').forEach(el=>el.classList.remove('secili'));
+    ciz();
+  }
+
+  // ---- Detay paneli ----
+  const dPanel=document.getElementById('detay');
+  function detayAc(b){
+    document.getElementById('d-ad').textContent=b.ad;
+    document.getElementById('d-meta').innerHTML=
+      `<div><span class="k">Adres:</span> ${esc(b.adres)}</div>`+
+      `<div><span class="k">Mahalle:</span> ${esc(b.mahalle)} · <span class="k">İlçe:</span> ${esc(b.ilce)}</div>`+
+      `<div><span class="k">Bina kimlik:</span> ${esc(b.bina_id)} · <span class="k">Asansör:</span> ${b.asansor_sayisi}</div>`;
+    const g=document.getElementById('d-govde');
+    g.innerHTML='';
+    b.asansorler.forEach(a=>{
+      const kayitlar=a.muayeneler.slice().reverse(); // en yeni üstte
+      let ml='';
+      kayitlar.forEach((m,i)=>{
+        ml+=`<div class="m-kayit ${i===0?'son':''}">
+          <span class="tp" style="background:${m.renk}"></span>
+          <div class="satirdeg"><span class="tar">${esc(m.tarih_goster)}</span>
+            <span class="et" style="background:${m.renk}">${esc(m.etiket)}</span></div>
+          <div class="detay-sat">Rapor: ${esc(m.rapor_no)} · Muayene: ${esc(m.muayene_kisi)}</div>
+        </div>`;
+      });
+      const el=document.createElement('div');
+      el.className='asansor';
+      el.innerHTML=`<div class="a-bas">
+          <span class="a-kimlik">${esc(a.kimlik)}</span>
+          <span class="a-guncel" style="background:${a.guncel_renk}">${esc(a.guncel_etiket)}</span>
+        </div>
+        <div class="a-alt">Montaj: ${esc(a.montaj)} · Durak: ${esc(a.durak)} · Durum: ${esc(a.durum)}<br>Bakım: ${esc(a.bakim)}</div>
+        <div class="gecmis">${ml}</div>`;
+      g.appendChild(el);
+    });
+    dPanel.classList.add('acik');
+  }
+  window.detayKapat=()=>dPanel.classList.remove('acik');
+
+  // ---- Yardımcı ----
+  function ort(a){return a.reduce((x,y)=>x+y,0)/a.length;}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+  function trsad(s){
+    s=String(s||'').toLowerCase();
+    const c={'ı':'i','İ':'i','ş':'s','ğ':'g','ü':'u','ö':'o','ç':'c','â':'a'};
+    return s.replace(/[ıİşğüöçâ]/g,x=>c[x]||x);
+  }
+
+  araEl.addEventListener('input', ()=>{seciliId=null; ciz();});
+  document.addEventListener('keydown', e=>{ if(e.key==='Escape') detayKapat(); });
+
+  // ---- Canlı GPS konumu ----
+  const konumBtn = document.getElementById('konumBtn');
+  let konumNokta = null, konumDaire = null, izleId = null, ilkKonum = true;
+  konumBtn.onclick = () => {
+    // Takip açıksa kapat
+    if (izleId !== null) {
+      navigator.geolocation.clearWatch(izleId); izleId = null;
+      konumBtn.classList.remove('aktif', 'araniyor');
+      if (konumNokta) { harita.removeLayer(konumNokta); konumNokta = null; }
+      if (konumDaire) { harita.removeLayer(konumDaire); konumDaire = null; }
+      return;
+    }
+    if (!navigator.geolocation) { alert('Cihazın konum servisi yok.'); return; }
+    konumBtn.classList.add('araniyor');
+    ilkKonum = true;
+    izleId = navigator.geolocation.watchPosition(
+      p => {
+        konumBtn.classList.remove('araniyor'); konumBtn.classList.add('aktif');
+        const la = p.coords.latitude, ln = p.coords.longitude, ac = p.coords.accuracy || 20;
+        if (!konumNokta) {
+          konumDaire = L.circle([la, ln], {radius: ac, color:'#2563eb', weight:1,
+            fillColor:'#2563eb', fillOpacity:.12}).addTo(harita);
+          konumNokta = L.circleMarker([la, ln], {radius: 8, color:'#fff', weight:3,
+            fillColor:'#2563eb', fillOpacity:1}).addTo(harita);
+          konumNokta.bindPopup('Buradasınız');
+        } else {
+          konumNokta.setLatLng([la, ln]);
+          konumDaire.setLatLng([la, ln]).setRadius(ac);
+        }
+        if (ilkKonum) { harita.setView([la, ln], 17); ilkKonum = false; }
+      },
+      err => {
+        konumBtn.classList.remove('aktif', 'araniyor'); izleId = null;
+        const mesaj = err.code === 1
+          ? 'Konum izni verilmedi. Tarayıcı/cihaz ayarlarından konuma izin verin.'
+          : 'Konum alınamadı: ' + err.message;
+        alert(mesaj);
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+    );
+  };
+
+  lejantKur();
+  ciz();
+})();
+</script>
+</body>
+</html>

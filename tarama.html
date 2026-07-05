@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Bağlar Saha Taraması</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  :root{
+    --bg:#0f172a; --panel:#111c33; --panel2:#0b1425; --line:#22314f;
+    --ink:#e8edf7; --ink-dim:#9fb0cc; --ink-mute:#6c7d9c; --accent:#4f8cff;
+    --kirmizi:#dc2626; --mavi:#2563eb; --sari:#eab308; --yesil:#16a34a; --gri:#9ca3af;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+    color:var(--ink); background:var(--bg); overflow:hidden}
+  #app{display:flex; flex-direction:column; height:100vh; width:100vw}
+
+  /* Üst bar */
+  .ustbar{display:flex; align-items:center; gap:8px; padding:8px 12px;
+    background:var(--panel); border-bottom:1px solid var(--line); z-index:1000; flex-wrap:wrap}
+  .ustbar .logo{font-size:14px; font-weight:650; margin-right:4px}
+  .sekmeler{display:flex; gap:4px}
+  .sekme{padding:7px 14px; border-radius:8px; border:1px solid var(--line);
+    background:var(--panel2); color:var(--ink-dim); cursor:pointer; font-size:13px; font-weight:600}
+  .sekme.aktif{background:var(--accent); color:#fff; border-color:var(--accent)}
+  .ustbar .sag{margin-left:auto; display:flex; align-items:center; gap:8px}
+  .kul-adi{font-size:12px; color:var(--ink-dim)}
+  .btn{padding:7px 12px; border-radius:8px; border:1px solid var(--line);
+    background:var(--panel2); color:var(--ink); cursor:pointer; font-size:12.5px; font-weight:600}
+  .btn:hover{border-color:var(--accent)}
+  .btn.vurgu{background:#16a34a; border-color:#16a34a; color:#fff}
+  .btn.link{background:transparent; border-color:transparent; color:var(--accent)}
+
+  /* İçerik alanı */
+  .icerik{flex:1; position:relative; overflow:hidden}
+  #harita{position:absolute; inset:0}
+  .konum-btn{position:absolute; right:14px; bottom:26px; z-index:900; width:48px;height:48px;
+    border-radius:50%; background:var(--panel); border:1px solid var(--line); color:var(--ink);
+    font-size:22px; cursor:pointer; box-shadow:0 2px 12px rgba(0,0,0,.45);
+    display:flex;align-items:center;justify-content:center}
+  .konum-btn.aktif{background:#2563eb;color:#fff;border-color:#2563eb}
+  .ipucu{position:absolute; left:50%; top:12px; transform:translateX(-50%); z-index:900;
+    background:rgba(17,28,51,.94); border:1px solid var(--line); color:var(--ink-dim);
+    padding:7px 14px; border-radius:20px; font-size:12px; white-space:nowrap;
+    box-shadow:0 2px 10px rgba(0,0,0,.4)}
+
+  /* Kayıtlar sekmesi */
+  #kayitlarSayfa{position:absolute; inset:0; overflow-y:auto; display:none; padding:14px}
+  #kayitlarSayfa.acik{display:block}
+  .kayit-ozet{color:var(--ink-dim); font-size:13px; margin-bottom:12px}
+  .kayit-kart{background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    padding:12px 14px; margin-bottom:10px; display:flex; gap:10px; align-items:flex-start}
+  .kayit-kart .bar{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:none}
+  .kayit-kart .govde{flex:1; min-width:0}
+  .kayit-kart .ad{font-weight:650; font-size:14px}
+  .kayit-kart .alt{font-size:12px; color:var(--ink-mute); margin-top:3px; line-height:1.5}
+  .kayit-kart .islem{display:flex; flex-direction:column; gap:6px}
+  .mini{padding:5px 9px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);
+    color:var(--ink-dim);cursor:pointer;font-size:11px}
+  .mini.sil:hover{border-color:var(--kirmizi);color:#fca5a5}
+  .bos{text-align:center;color:var(--ink-mute);padding:40px 16px;font-size:13px}
+
+  /* Modal (form + kullanıcı adı) */
+  .ort{position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:2000;
+    display:none; align-items:center; justify-content:center; padding:16px}
+  .ort.acik{display:flex}
+  .modal{background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    width:440px; max-width:100%; max-height:92vh; overflow-y:auto;
+    box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .modal .mbas{padding:15px 18px; border-bottom:1px solid var(--line);
+    font-size:15px; font-weight:650; display:flex; align-items:center}
+  .modal .mbas .x{margin-left:auto; cursor:pointer; color:var(--ink-mute); font-size:18px}
+  .modal .govde{padding:16px 18px}
+  .alan{margin-bottom:12px}
+  .alan label{display:block; font-size:12px; color:var(--ink-dim); margin-bottom:5px; font-weight:600}
+  .alan input, .alan select, .alan textarea{width:100%; padding:9px 11px; border-radius:8px;
+    border:1px solid var(--line); background:var(--panel2); color:var(--ink); font-size:14px; outline:none}
+  .alan input:focus,.alan select:focus,.alan textarea:focus{border-color:var(--accent)}
+  .ikili{display:flex; gap:10px}
+  .ikili>*{flex:1}
+  .renk-secim{display:flex; gap:7px; flex-wrap:wrap}
+  .renk-op{flex:1; min-width:60px; text-align:center; padding:8px 4px; border-radius:8px;
+    border:2px solid var(--line); background:var(--panel2); color:var(--ink-dim);
+    cursor:pointer; font-size:12px; font-weight:600}
+  .renk-op.secili{border-color:#fff; color:#fff}
+  .mfoot{padding:14px 18px; border-top:1px solid var(--line); display:flex; gap:10px}
+  .mfoot .btn{flex:1; text-align:center; padding:11px}
+  .otomatik-not{font-size:11px; color:#16a34a; margin-top:-6px; margin-bottom:10px}
+
+  .leaflet-popup-content-wrapper{background:var(--panel);color:var(--ink);border-radius:10px}
+  .leaflet-popup-tip{background:var(--panel)}
+  @media (max-width:600px){
+    .ustbar .logo{display:none}
+    .kul-adi{max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="ustbar">
+    <span class="logo">Bağlar Saha Taraması</span>
+    <div class="sekmeler">
+      <button class="sekme aktif" data-s="harita">Harita</button>
+      <button class="sekme" data-s="kayitlar">Kayıtlar (<span id="kayitSay">0</span>)</button>
+    </div>
+    <div class="sag">
+      <span class="kul-adi" id="kulAdi">—</span>
+      <button class="btn vurgu" id="disaAktar">Excel'e Aktar</button>
+      <a class="btn link" href="harita.html">Görüntüleme haritası →</a>
+    </div>
+  </div>
+
+  <div class="icerik">
+    <div id="harita"></div>
+    <div class="ipucu" id="ipucu">Bir binaya dokunun → asansör bilgisi girin</div>
+    <button id="konumBtn" class="konum-btn" title="Konumum">📍</button>
+
+    <div id="kayitlarSayfa">
+      <div class="kayit-ozet" id="kayitOzet"></div>
+      <div id="kayitListe"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Kullanıcı adı modalı -->
+<div class="ort" id="kulModal">
+  <div class="modal" style="width:380px">
+    <div class="mbas">Taramacı bilgisi</div>
+    <div class="govde">
+      <div class="alan">
+        <label>Ad Soyad *</label>
+        <input id="kulInput" type="text" placeholder="Örn. Ahmet Yılmaz" autocomplete="name">
+      </div>
+      <div style="font-size:12px;color:var(--ink-mute)">Bu isim, aktardığınız Excel dosyasına taramayı kimin yaptığını belirtmek için yazılır.</div>
+    </div>
+    <div class="mfoot">
+      <button class="btn vurgu" id="kulKaydet">Başla</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bina/asansör form modalı -->
+<div class="ort" id="formModal">
+  <div class="modal">
+    <div class="mbas"><span id="formBaslik">Yeni Kayıt</span><span class="x" id="formKapat">✕</span></div>
+    <div class="govde">
+      <div id="otomatikNot" class="otomatik-not" style="display:none"></div>
+      <div class="alan"><label>Bina Adı</label><input id="f_ad" type="text"></div>
+      <div class="alan"><label>Adres</label><input id="f_adres" type="text"></div>
+      <div class="ikili">
+        <div class="alan"><label>Kimlik / Bina No</label><input id="f_kimlik" type="text"></div>
+        <div class="alan"><label>Kapı No</label><input id="f_kapino" type="text"></div>
+      </div>
+      <div class="alan"><label>Yönetici</label><input id="f_yonetici" type="text"></div>
+      <div class="ikili">
+        <div class="alan"><label>Telefon</label><input id="f_telefon" type="tel"></div>
+        <div class="alan"><label>Bakım Firması</label><input id="f_bakim" type="text"></div>
+      </div>
+      <div class="ikili">
+        <div class="alan"><label>Asansör Sayısı</label><input id="f_sayi" type="number" min="0" value="1"></div>
+        <div class="alan"><label>Asansör Tipi</label>
+          <select id="f_tip"><option value="">Seçiniz</option><option>Elektrikli</option><option>Hidrolik</option></select>
+        </div>
+      </div>
+      <div class="alan">
+        <label>Etiket Rengi</label>
+        <div class="renk-secim" id="renkSecim">
+          <div class="renk-op" data-renk="Kirmizi" style="background:#dc2626;color:#fff">Kırmızı</div>
+          <div class="renk-op" data-renk="Mavi" style="background:#2563eb;color:#fff">Mavi</div>
+          <div class="renk-op" data-renk="Sari" style="background:#eab308;color:#111">Sarı</div>
+          <div class="renk-op" data-renk="Yesil" style="background:#16a34a;color:#fff">Yeşil</div>
+          <div class="renk-op secili" data-renk="null">Etiket yok</div>
+        </div>
+      </div>
+      <div class="alan"><label>Son Kontrol Tarihi</label><input id="f_tarih" type="date"></div>
+      <div class="alan"><label>Not</label><textarea id="f_not" rows="2"></textarea></div>
+      <div class="alan"><label>Koordinat (enlem, boylam)</label><input id="f_koord" type="text" readonly></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn" id="formIptal">İptal</button>
+      <button class="btn vurgu" id="formKaydet">Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="baglar_veri.js"></script>
+<script>
+(function(){
+  const LS_KUL = "tarama_kullanici";
+  const LS_KAY = "tarama_kayitlar";
+  const veri = window.HARITA_VERISI;
+  const mevcutBinalar = (veri && veri.binalar ? veri.binalar : []).filter(b=>b.lat&&b.lng);
+
+  // ---- Depolama yardımcıları (localStorage; olmazsa bellek) ----
+  let bellekYedek = {};
+  function oku(k){ try{ return localStorage.getItem(k); }catch(e){ return bellekYedek[k]||null; } }
+  function yaz(k,v){ try{ localStorage.setItem(k,v); }catch(e){ bellekYedek[k]=v; } }
+
+  let kullanici = oku(LS_KUL) || "";
+  let kayitlar = [];
+  try{ kayitlar = JSON.parse(oku(LS_KAY)||"[]"); }catch(e){ kayitlar=[]; }
+
+  // ---- Kullanıcı adı ----
+  const kulModal=document.getElementById('kulModal');
+  const kulInput=document.getElementById('kulInput');
+  function kulKontrol(){
+    if(kullanici){ document.getElementById('kulAdi').textContent="👤 "+kullanici; }
+    else { kulModal.classList.add('acik'); kulInput.focus(); }
+  }
+  document.getElementById('kulKaydet').onclick=()=>{
+    const v=kulInput.value.trim();
+    if(!v){ kulInput.focus(); return; }
+    kullanici=v; yaz(LS_KUL,v); kulModal.classList.remove('acik');
+    document.getElementById('kulAdi').textContent="👤 "+kullanici;
+  };
+  kulInput && kulInput.addEventListener('keydown',e=>{ if(e.key==='Enter') document.getElementById('kulKaydet').click(); });
+
+  // ---- Harita ----
+  const merkez = mevcutBinalar.length
+    ? [ort(mevcutBinalar.map(b=>b.lat)), ort(mevcutBinalar.map(b=>b.lng))] : [37.917,40.19];
+  const harita = L.map('harita').setView(merkez, 15);
+
+  const nvi = new (L.GridLayer.extend({
+    createTile:function(c){
+      const img=document.createElement('img'), s=this.getTileSize();
+      const b=this._tileCoordsToBounds(c);
+      const sw=L.CRS.EPSG3857.project(b.getSouthWest()), ne=L.CRS.EPSG3857.project(b.getNorthEast());
+      img.alt=''; img.src='https://adres.nvi.gov.tr/Proxy/MapServer/export?F=image&FORMAT=PNG&TRANSPARENT=false&SIZE='+s.x+','+s.y+'&BBOX='+sw.x+','+sw.y+','+ne.x+','+ne.y+'&BBOXSR=3857&IMAGESR=3857&DPI=96';
+      return img;
+    }
+  }))({maxZoom:21});
+  const uydu = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,attribution:'© Esri'});
+  const sokak = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,attribution:'© OpenStreetMap'});
+  nvi.addTo(harita);
+  L.control.layers({"NVİ (canlı)":nvi,"Uydu":uydu,"Sokak":sokak},null,{position:'topright'}).addTo(harita);
+  if(mevcutBinalar.length) harita.fitBounds(mevcutBinalar.map(b=>[b.lat,b.lng]),{padding:[40,40],maxZoom:16});
+
+  // Mevcut (tespit edilmiş) binalar — soluk gri referans
+  mevcutBinalar.forEach(b=>{
+    L.circleMarker([b.lat,b.lng],{radius:4,color:'#64748b',weight:1,fillColor:'#64748b',fillOpacity:.5})
+      .addTo(harita).bindTooltip(b.ad+' (kayıtlı)',{direction:'top'});
+  });
+
+  // Kaydedilen taramaları yeşil işaretle
+  const taramaKatman = L.layerGroup().addTo(harita);
+  function taramaIsaretleri(){
+    taramaKatman.clearLayers();
+    kayitlar.forEach((k,i)=>{
+      if(k.lat&&k.lng){
+        L.marker([k.lat,k.lng]).addTo(taramaKatman)
+          .bindPopup('<b>'+esc(k.ad||'(isimsiz)')+'</b><br>'+esc(k.tip||'')+' · '+esc(k.renk||'etiket yok'));
+      }
+    });
+  }
+
+  // ---- Haritaya tıklama -> form ----
+  let seciliKoord=null, duzenlenenIndex=-1;
+  harita.on('click', e=>{
+    const {lat,lng}=e.latlng;
+    // yakında kayıtlı bina var mı?
+    let yakin=null, enkisa=1e9;
+    mevcutBinalar.forEach(b=>{
+      const d=mesafe(lat,lng,b.lat,b.lng);
+      if(d<enkisa){enkisa=d; yakin=b;}
+    });
+    formAc(lat,lng, (yakin && enkisa<25)?yakin:null, -1);
+  });
+
+  // ---- Form ----
+  const formModal=document.getElementById('formModal');
+  let seciliRenk="null";
+  document.querySelectorAll('.renk-op').forEach(op=>{
+    op.onclick=()=>{
+      document.querySelectorAll('.renk-op').forEach(o=>o.classList.remove('secili'));
+      op.classList.add('secili'); seciliRenk=op.dataset.renk;
+    };
+  });
+  function renkSec(r){
+    seciliRenk=r||"null";
+    document.querySelectorAll('.renk-op').forEach(o=>o.classList.toggle('secili', o.dataset.renk===seciliRenk));
+  }
+  function set(id,v){ document.getElementById(id).value = v||""; }
+  function get(id){ return document.getElementById(id).value.trim(); }
+
+  function formAc(lat,lng, bina, index){
+    seciliKoord=[lat,lng]; duzenlenenIndex=index;
+    document.getElementById('formBaslik').textContent = index>=0 ? "Kaydı Düzenle" : "Yeni Kayıt";
+    const not=document.getElementById('otomatikNot');
+    // temizle
+    ['f_ad','f_adres','f_kimlik','f_kapino','f_yonetici','f_telefon','f_bakim','f_not'].forEach(id=>set(id,''));
+    set('f_sayi','1'); set('f_tip',''); set('f_tarih',''); renkSec('null');
+    set('f_koord', lat.toFixed(6)+', '+lng.toFixed(6));
+
+    if(index>=0){
+      const k=kayitlar[index]; not.style.display='none';
+      set('f_ad',k.ad); set('f_adres',k.adres); set('f_kimlik',k.kimlik); set('f_kapino',k.kapino);
+      set('f_yonetici',k.yonetici); set('f_telefon',k.telefon); set('f_bakim',k.bakim);
+      set('f_sayi',k.sayi); set('f_tip',k.tip); set('f_tarih',k.tarih); set('f_not',k.not);
+      renkSec(k.renk);
+      set('f_koord',(k.lat||lat).toFixed?(k.lat.toFixed(6)+', '+k.lng.toFixed(6)):(k.lat+', '+k.lng));
+    } else if(bina){
+      // kayıtlı binadan otomatik doldur
+      not.style.display='block';
+      not.textContent='✓ Bu bina kayıtlarda bulundu, bilgileri dolduruldu.';
+      set('f_ad',bina.ad); set('f_adres',bina.adres); set('f_kimlik',bina.bina_id); set('f_kapino',bina.kapino);
+      set('f_sayi', bina.asansor_sayisi||1);
+      set('f_koord', bina.lat.toFixed(6)+', '+bina.lng.toFixed(6));
+      seciliKoord=[bina.lat,bina.lng];
+    } else {
+      not.style.display='block';
+      not.textContent='Bu konumda kayıtlı bina yok — yeni tespit. Bilgileri elle girin.';
+    }
+    formModal.classList.add('acik');
+  }
+  document.getElementById('formKapat').onclick=()=>formModal.classList.remove('acik');
+  document.getElementById('formIptal').onclick=()=>formModal.classList.remove('acik');
+
+  document.getElementById('formKaydet').onclick=()=>{
+    const kayit={
+      ad:get('f_ad'), adres:get('f_adres'), kimlik:get('f_kimlik'), kapino:get('f_kapino'),
+      yonetici:get('f_yonetici'), telefon:get('f_telefon'), bakim:get('f_bakim'),
+      sayi:get('f_sayi'), tip:get('f_tip'),
+      renk: seciliRenk==="null" ? "" : seciliRenk,
+      tarih:get('f_tarih'), not:get('f_not'),
+      lat:seciliKoord[0], lng:seciliKoord[1],
+      taramaci:kullanici, kayit_zamani:new Date().toISOString(),
+    };
+    if(duzenlenenIndex>=0) kayitlar[duzenlenenIndex]=kayit;
+    else kayitlar.push(kayit);
+    yaz(LS_KAY, JSON.stringify(kayitlar));
+    formModal.classList.remove('acik');
+    guncelle();
+  };
+
+  // ---- Sekmeler ----
+  document.querySelectorAll('.sekme').forEach(s=>{
+    s.onclick=()=>{
+      document.querySelectorAll('.sekme').forEach(x=>x.classList.remove('aktif'));
+      s.classList.add('aktif');
+      const kay=document.getElementById('kayitlarSayfa');
+      if(s.dataset.s==='kayitlar'){ kay.classList.add('acik'); kayitlariCiz(); }
+      else { kay.classList.remove('acik'); harita.invalidateSize(); }
+    };
+  });
+
+  // ---- Kayıtlar listesi ----
+  function kayitlariCiz(){
+    const liste=document.getElementById('kayitListe');
+    document.getElementById('kayitOzet').textContent =
+      kayitlar.length+" kayıt · Taramacı: "+(kullanici||"—");
+    if(!kayitlar.length){ liste.innerHTML='<div class="bos">Henüz kayıt yok.<br>Haritada bir binaya dokunarak başlayın.</div>'; return; }
+    const renkHex={Kirmizi:'#dc2626',Mavi:'#2563eb',Sari:'#eab308',Yesil:'#16a34a'};
+    liste.innerHTML='';
+    kayitlar.forEach((k,i)=>{
+      const el=document.createElement('div'); el.className='kayit-kart';
+      el.innerHTML=`<span class="bar" style="background:${renkHex[k.renk]||'#9ca3af'}"></span>
+        <div class="govde">
+          <div class="ad">${esc(k.ad||'(isimsiz bina)')}</div>
+          <div class="alt">${esc(k.adres||'')}<br>
+            ${k.sayi||'?'} asansör · ${esc(k.tip||'tip yok')} · ${k.renk?esc(k.renk):'etiket yok'}
+            ${k.kimlik?' · No: '+esc(k.kimlik):''}</div>
+        </div>
+        <div class="islem">
+          <button class="mini" data-git="${i}">Haritada</button>
+          <button class="mini" data-duz="${i}">Düzenle</button>
+          <button class="mini sil" data-sil="${i}">Sil</button>
+        </div>`;
+      liste.appendChild(el);
+    });
+    liste.querySelectorAll('[data-git]').forEach(b=>b.onclick=()=>{
+      const k=kayitlar[b.dataset.git];
+      document.querySelector('.sekme[data-s="harita"]').click();
+      if(k.lat&&k.lng) harita.setView([k.lat,k.lng],18);
+    });
+    liste.querySelectorAll('[data-duz]').forEach(b=>b.onclick=()=>{
+      const k=kayitlar[b.dataset.duz];
+      document.querySelector('.sekme[data-s="harita"]').click();
+      formAc(k.lat,k.lng,null,parseInt(b.dataset.duz));
+    });
+    liste.querySelectorAll('[data-sil]').forEach(b=>b.onclick=()=>{
+      if(confirm('Bu kaydı silmek istiyor musunuz?')){
+        kayitlar.splice(parseInt(b.dataset.sil),1);
+        yaz(LS_KAY,JSON.stringify(kayitlar)); guncelle(); kayitlariCiz();
+      }
+    });
+  }
+
+  function guncelle(){
+    document.getElementById('kayitSay').textContent=kayitlar.length;
+    taramaIsaretleri();
+  }
+
+  // ---- Excel'e aktar ----
+  document.getElementById('disaAktar').onclick=()=>{
+    if(!kayitlar.length){ alert('Aktarılacak kayıt yok.'); return; }
+    const bugun=new Date().toLocaleDateString('tr-TR');
+    const baslik=[
+      ['BAĞLAR SAHA TARAMA LİSTESİ'],
+      ['Taramacı:', kullanici||'—', '', 'Tarih:', bugun, '', 'Kayıt sayısı:', kayitlar.length],
+      [],
+      ['Sıra','Bina Adı','Adres','Kimlik/Bina No','Kapı No','Yönetici','Telefon',
+       'Bakım Firması','Asansör Sayısı','Asansör Tipi','Etiket Rengi','Son Kontrol Tarihi',
+       'Not','Enlem','Boylam','Taramacı','Kayıt Zamanı'],
+    ];
+    const satirlar=kayitlar.map((k,i)=>[
+      i+1, k.ad, k.adres, k.kimlik, k.kapino, k.yonetici, k.telefon, k.bakim,
+      k.sayi, k.tip, k.renk||'(etiket yok)', k.tarih, k.not,
+      k.lat, k.lng, k.taramaci,
+      k.kayit_zamani?new Date(k.kayit_zamani).toLocaleString('tr-TR'):''
+    ]);
+    const ws=XLSX.utils.aoa_to_sheet(baslik.concat(satirlar));
+    ws['!cols']=[{wch:5},{wch:22},{wch:30},{wch:14},{wch:8},{wch:16},{wch:14},
+                 {wch:18},{wch:8},{wch:12},{wch:12},{wch:14},{wch:20},{wch:11},{wch:11},{wch:16},{wch:18}];
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,'Tarama');
+    const ad='baglar_tarama_'+(kullanici||'taramaci').replace(/\s+/g,'_')+'_'+
+      new Date().toISOString().slice(0,10)+'.xlsx';
+    XLSX.writeFile(wb, ad);
+  };
+
+  // ---- GPS ----
+  const konumBtn=document.getElementById('konumBtn');
+  let kn=null,kd=null,izle=null,ilk=true;
+  konumBtn.onclick=()=>{
+    if(izle!==null){ navigator.geolocation.clearWatch(izle);izle=null;
+      konumBtn.classList.remove('aktif'); if(kn){harita.removeLayer(kn);kn=null;} if(kd){harita.removeLayer(kd);kd=null;} return; }
+    if(!navigator.geolocation){alert('Cihazın konum servisi yok.');return;}
+    konumBtn.classList.add('aktif'); ilk=true;
+    izle=navigator.geolocation.watchPosition(p=>{
+      const la=p.coords.latitude,ln=p.coords.longitude,ac=p.coords.accuracy||20;
+      if(!kn){ kd=L.circle([la,ln],{radius:ac,color:'#2563eb',weight:1,fillColor:'#2563eb',fillOpacity:.12}).addTo(harita);
+        kn=L.circleMarker([la,ln],{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(harita).bindPopup('Buradasınız'); }
+      else { kn.setLatLng([la,ln]); kd.setLatLng([la,ln]).setRadius(ac); }
+      if(ilk){ harita.setView([la,ln],18); ilk=false; }
+    }, err=>{ konumBtn.classList.remove('aktif');izle=null;
+      alert(err.code===1?'Konum izni verilmedi.':'Konum alınamadı: '+err.message); },
+    {enableHighAccuracy:true,maximumAge:2000,timeout:15000});
+  };
+
+  // ---- Yardımcı ----
+  function ort(a){return a.reduce((x,y)=>x+y,0)/a.length;}
+  function mesafe(a,b,c,d){const R=6371000,r=Math.PI/180;
+    const x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;
+    return 2*R*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+  // başlat
+  if(!veri||!veri.binalar){
+    document.getElementById('ipucu').textContent='Uyarı: baglar_veri.js bulunamadı (referans binalar görünmez).';
+  }
+  kulKontrol();
+  guncelle();
+})();
+</script>
+</body>
+</html>
